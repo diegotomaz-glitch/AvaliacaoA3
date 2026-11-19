@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EcoDescarte - Guia Interativo & Mapa de Reciclagem</title>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- FontAwesome para Ícones -->
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    />
+
+    <!-- Arquivo CSS Externo -->
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="min-h-screen flex flex-col text-slate-800">
+
+    <!-- CABEÇALHO DA APLICAÇÃO -->
+    <header class="bg-eco-800 text-white shadow-md sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-3 cursor-pointer" onclick="switchTab('guia')">
+          <div class="w-10 h-10 rounded-xl bg-eco-500 text-white flex items-center justify-center text-xl font-bold shadow-inner">
+            ♻️
+          </div>
+          <div>
+            <h1 class="text-xl font-bold tracking-tight leading-none">EcoDescarte</h1>
+            <p class="text-xs text-eco-200 mt-1">Guia Interativo de Reciclagem & Pontos de Coleta</p>
+          </div>
+        </div>
+
+        <!-- SELETOR DE ABAS DA NAVEGAÇÃO -->
+        <div class="flex bg-eco-900/60 p-1 rounded-xl w-full md:w-auto">
+          <button 
+            id="tabGuiaBtn"
+            onclick="switchTab('guia')" 
+            class="flex-1 md:flex-none px-5 py-2 rounded-lg font-semibold text-sm transition-all flex items-center justify-center gap-2 bg-white text-eco-900 shadow">
+            <i class="fa-solid fa-list-check"></i> Guia de Resíduos
+          </button>
+          <button 
+            id="mapaBtn"
+            onclick="switchTab('mapa')" 
+            class="flex-1 md:flex-none px-5 py-2 rounded-lg font-semibold text-sm transition-all flex items-center justify-center gap-2 text-eco-100 hover:text-white">
+            <i class="fa-solid fa-map-location-dot"></i> Mapa de Ecopontos
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTEÚDO PRINCIPAL -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 py-6">
+
+      <!-- BANNER DE AVISO DA APLICAÇÃO -->
+      <div id="alertBanner" class="hidden mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-center justify-between shadow-sm">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-circle-info text-emerald-600 text-lg"></i>
+          <span id="alertBannerMessage">Mensagem de aviso...</span>
+        </div>
+        <button onclick="hideBanner()" class="text-emerald-700 hover:text-emerald-900 font-bold p-1">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- ==================== VISÃO 1: GUIA DE RESÍDUOS ==================== -->
+      <section id="tabGuia" class="space-y-6">
+        
+        <!-- PAINEL DE BUSCA E FILTROS DE CATEGORIA -->
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+          <div class="flex flex-col md:flex-row items-center gap-4">
+            <div class="relative w-full flex-grow">
+              <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+              <input 
+                type="text" 
+                id="searchInputGuia" 
+                onkeyup="filterGuiaResiduos()"
+                placeholder="Pesquisar por item (ex: garrafa, óleo, lâmpada, remédio)..." 
+                class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-eco-500 focus:bg-white transition"
+              />
+            </div>
+            <span class="text-xs text-slate-400 font-medium whitespace-nowrap">Filtrar Categoria:</span>
+          </div>
+
+          <!-- BOTÕES DE CATEGORIAS -->
+          <div class="flex flex-wrap gap-2 pt-1" id="guiaFilterContainer">
+            <button onclick="filterGuiaCategory('todos')" class="guia-btn-filter px-4 py-1.5 rounded-full text-xs font-semibold bg-eco-600 text-white shadow-sm transition">Todos</button>
+            <button onclick="filterGuiaCategory('Reciclável')" class="guia-btn-filter px-4 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Reciclável</button>
+            <button onclick="filterGuiaCategory('Perigoso')" class="guia-btn-filter px-4 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Perigoso</button>
+            <button onclick="filterGuiaCategory('Eletrônico')" class="guia-btn-filter px-4 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Eletrônico</button>
+            <button onclick="filterGuiaCategory('Orgânico')" class="guia-btn-filter px-4 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Orgânico</button>
+          </div>
+        </div>
+
+        <!-- GRID DE CARDS DOS MATERIAIS -->
+        <div id="guiaCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          <!-- Renderizado via JavaScript -->
+        </div>
+
+      </section>
+
+      <!-- ==================== VISÃO 2: PÁGINA DETALHADA DO MATERIAL ==================== -->
+      <section id="tabDetalheMaterial" class="hidden space-y-6">
+        <button 
+          onclick="switchTab('guia')" 
+          class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 rounded-xl text-xs font-bold transition shadow-xs">
+          <i class="fa-solid fa-arrow-left"></i> Voltar para o Guia de Resíduos
+        </button>
+
+        <div id="detalheMaterialContainer">
+          <!-- Conteúdo dinâmico inserido via JavaScript -->
+        </div>
+      </section>
+
+      <!-- ==================== VISÃO 3: MAPA DE ECOPONTOS ==================== -->
+      <section id="tabMapa" class="hidden space-y-6">
+        
+        <!-- CONTROLES DO MAPA -->
+        <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-grow">
+            <div class="relative flex-grow max-w-md">
+              <i class="fa-solid fa-filter absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <select 
+                id="mapaMaterialSelect" 
+                onchange="filterMapaMaterial(this.value)"
+                class="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-eco-500">
+                <option value="todos">Todos os Materiais Aceitos</option>
+                <option value="Óleo de Cozinha">Óleo de Cozinha</option>
+                <option value="Eletrônicos">Eletrônicos</option>
+                <option value="Pilhas e Baterias">Pilhas e Baterias</option>
+                <option value="Lâmpadas">Lâmpadas</option>
+                <option value="Medicamentos">Medicamentos</option>
+                <option value="Plástico">Plástico</option>
+                <option value="Vidro">Vidro</option>
+                <option value="Papel/Papelão">Papel/Papelão</option>
+                <option value="Orgânico">Orgânico</option>
+              </select>
+            </div>
+            
+            <button 
+              onclick="obterMinhaLocalizacao()" 
+              class="px-4 py-2.5 bg-eco-100 hover:bg-eco-200 text-eco-800 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition">
+              <i class="fa-solid fa-location-crosshairs text-eco-600"></i> Localizar meu GPS
+            </button>
+          </div>
+
+          <div class="text-xs text-slate-500 text-right font-medium">
+            Exibindo <span id="pontosContador" class="font-bold text-slate-800">0</span> ecopontos cadastrados
+          </div>
+        </div>
+
+        <!-- LAYOUT DO MAPA + LISTA DE PONTOS -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          
+          <!-- CONTAINER DO GOOGLE MAPS EMBED -->
+          <div class="lg:col-span-7 bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col">
+            <div class="relative w-full h-80 sm:h-96 md:h-[450px] bg-slate-100 rounded-xl overflow-hidden border border-slate-200 map-container">
+              <iframe 
+                id="googleMapsIframe"
+                title="Google Maps Ecoponto"
+                src="https://maps.google.com/maps?q=-23.5348,-46.6353&z=15&output=embed"
+                allowfullscreen=""
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade">
+              </iframe>
+            </div>
+            <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400 px-1">
+              <span><i class="fa-solid fa-shield-halved text-emerald-600 mr-1"></i> Google Maps Embed (Navegação Ativa)</span>
+              <span id="mapCoordsLabel" class="font-mono">Lat: -23.5348 | Lng: -46.6353</span>
+            </div>
+          </div>
+
+          <!-- LISTA E CARD DE DETALHES -->
+          <div class="lg:col-span-5 space-y-4">
+            
+            <!-- DETALHE DO PONTO SELECIONADO -->
+            <div id="pontoDetalheCard" class="bg-eco-50 border border-eco-200 p-4 rounded-2xl shadow-sm">
+              <!-- Preenchido via JS -->
+            </div>
+
+            <!-- LISTA ROLÁVEL DE PONTOS DE COLETA -->
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center justify-between">
+                <span>Lista de Locais</span>
+                <span class="text-[10px] font-normal text-slate-400">(Clique para focalizar)</span>
+              </h3>
+              
+              <div id="listaPontosContainer" class="space-y-2 max-h-[280px] overflow-y-auto pr-1">
+                <!-- Renderizado via JavaScript -->
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+
+      </section>
+
+    </main>
+
+    <!-- RODAPÉ DA PÁGINA -->
+    <footer class="bg-white border-t border-slate-200 mt-12 py-6 text-center text-xs text-slate-500">
+      <div class="max-w-7xl mx-auto px-4 space-y-1">
+        <p class="font-semibold text-slate-700">EcoDescarte &copy; Projeto Prático de ADS - 1ª Fase</p>
+        <p>Desenvolvido com HTML5, CSS (Tailwind) e JavaScript Puro</p>
+      </div>
+    </footer>
+
+    <!-- Arquivo JavaScript Externo -->
+    <script src="script.js"></script>
+  </body>
+</html>
