@@ -295,71 +295,192 @@
   let pontoSelecionado = PONTOS_COLETA_DB[0];
   let userPos = { lat: -23.5505, lng: -46.6333 }; // Posição padrão do mapa
   
-  /* ==========================================================================
-     CÁLCULO DE DISTÂNCIA E GEOLOCALIZAÇÃO
-     ========================================================================== */
-  function calcularDistanciaKm(lat1, lon1, lat2, lon2) {
-    const R = 6371; // Raio da Terra em km
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a = 
-      Math.sin(dLat/2) * Math.sin(dLat/2) +
-      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
-      Math.sin(dLon/2) * Math.sin(dLon/2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    return (R * c).toFixed(1);
-  }
-  
-  function recalcularDistancias() {
-    PONTOS_COLETA_DB.forEach(ponto => {
-      ponto.distanciaKm = calcularDistanciaKm(userPos.lat, userPos.lng, ponto.lat, ponto.lng);
+  /* =/* ==========================================================================
+   CÁLCULO DE DISTÂNCIA, GEOLOCALIZAÇÃO E BUSCA REAL DE ECOPONTOS PRÓXIMOS
+   ========================================================================== */
+function calcularDistanciaKm(lat1, lon1, lat2, lon2) {
+  const R = 6371; // Raio da Terra em km
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = 
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return (R * c).toFixed(1);
+}
+
+function recalcularDistancias() {
+  PONTOS_COLETA_DB.forEach(ponto => {
+    ponto.distanciaKm = calcularDistanciaKm(userPos.lat, userPos.lng, ponto.lat, ponto.lng);
+  });
+
+  PONTOS_COLETA_DB.sort((a, b) => parseFloat(a.distanciaKm) - parseFloat(b.distanciaKm));
+  filterMapaPontos();
+}
+
+// Busca ecopontos e pontos de reciclagem reais próximos via OpenStreetMap (Overpass API)
+async function buscarEcopontosProximos(lat, lng, raioMetros = 15000) {
+  const query = `
+    [out:json][timeout:15];
+    (
+      node["amenity"="recycling"](around:${raioMetros},${lat},${lng});
+      way["amenity"="recycling"](around:${raioMetros},${lat},${lng});
+    );
+    out center;
+  `;
+
+  try {
+    const response = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      body: "data=" + encodeURIComponent(query)
     });
-  
-    PONTOS_COLETA_DB.sort((a, b) => parseFloat(a.distanciaKm) - parseFloat(b.distanciaKm));
-    filterMapaPontos();
-  }
-  
-  function obterMinhaLocalizacao() {
-    if (navigator.geolocation) {
-      showBanner("Obtendo sua posição via GPS para encontrar o ponto mais próximo...");
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          userPos = {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude
-          };
-  
-          recalcularDistancias();
-          updateGoogleMapEmbed(userPos.lat, userPos.lng);
-          showBanner("Sua localização foi identificada com sucesso!");
-        },
-        () => {
-          showBanner("Não foi possível obter o GPS. Mantendo a referência padrão.");
-          recalcularDistancias();
+
+    if (!response.ok) throw new Error("Falha ao consultar pontos próximos");
+
+    const data = await response.json();
+
+    if (data.elements && data.elements.length > 0) {
+      // Mapeia os tags do OpenStreetMap para os materiais do EcoDescarte
+      const pontosEncontrados = data.elements.map((el, index) => {
+        const pLat = el.lat || el.center?.lat;
+        const pLng = el.lon || el.center?.lon;
+        const tags = el.tags || {};
+
+        const materiais = [];
+        if (tags["recycling:plastic"] === "yes" || tags["recycling:plastic_bottles"] === "yes") materiais.push("Plástico");
+        if (tags["recycling:glass"] === "yes" || tags["recycling:glass_bottles"] === "yes") materiais.push("Vidro");
+        if (tags["recycling:paper"] === "yes" || tags["recycling:cardboard"] === "yes") materiais.push("Papel/Papelão");
+        if (tags["recycling:electrical_appliances"] === "yes" || tags["recycling:electronics"] === "yes") materiais.push("Eletrônicos");
+        if (tags["recycling:batteries"] === "yes") materiais.push("Pilhas e Baterias");
+        if (tags["recycling:cooking_oil"] === "yes") materiais.push("Óleo de Cozinha");
+        if (tags["recycling:fluorescent_tubes"] === "yes" || tags["recycling:light_bulbs"] === "yes") materiais.push("Lâmpadas");
+        if (tags["recycling:drugs"] === "yes" || tags["recycling:medicine"] === "yes") materiais.push("Medicamentos");
+        if (tags["recycling:green_waste"] === "yes" || tags["recycling:organic"] === "yes") materiais.push("Orgânico");
+
+        // Se o ponto no OSM não especificar subtipos, atribui materiais recicláveis padrão
+        if (materiais.length === 0) {
+          materiais.push("Plástico", "Vidro", "Papel/Papelão", "Eletrônicos");
         }
-      );
-    } else {
-      showBanner("Geolocalização não é suportada pelo seu navegador.");
+
+        const rua = tags["addr:street"] || "";
+        const numero = tags["addr:housenumber"] || "";
+        const bairro = tags["addr:suburb"] || tags["addr:city"] || "";
+        const enderecoFormatado = rua
+          ? `${rua}${numero ? ", " + numero : ""}${bairro ? " - " + bairro : ""}`
+          : `Coordenadas: ${pLat.toFixed(4)}, ${pLng.toFixed(4)}`;
+
+        return {
+          id: 200 + index,
+          nome: tags.name || tags.operator || `Ponto de Coleta / Ecoponto #${index + 1}`,
+          tipo: tags.recycling_type === "centre" ? "Ecoponto Municipal" : "Ponto de Coleta",
+          endereco: enderecoFormatado,
+          horario: tags.opening_hours || "Consulte horário local",
+          telefone: tags.phone || tags["contact:phone"] || "Não informado",
+          status: "Ativo",
+          materiais: materiais,
+          lat: pLat,
+          lng: pLng
+        };
+      });
+
+      // Substitui o conteúdo do array mantendo a mesma referência
+      PONTOS_COLETA_DB.length = 0;
+      PONTOS_COLETA_DB.push(...pontosEncontrados);
+
       recalcularDistancias();
+      pontoSelecionado = PONTOS_COLETA_DB[0];
+      renderDetalheCard(pontoSelecionado);
+      updateGoogleMapEmbed(pontoSelecionado.lat, pontoSelecionado.lng);
+      showBanner(`${PONTOS_COLETA_DB.length} pontos de coleta encontrados próximos à sua localização!`);
+    } else {
+      // Caso não haja pontos cadastrados no OSM naquela cidade, mostra busca no mapa local
+      recalcularDistancias();
+      updateGoogleMapSearch("ecoponto reciclagem", lat, lng);
+      showBanner("Nenhum ecoponto mapeado na base local em 15 km. Exibindo busca no Google Maps na sua região.");
     }
+  } catch (err) {
+    recalcularDistancias();
+    updateGoogleMapSearch("ecoponto reciclagem", lat, lng);
+    showBanner("Localização obtida! Exibindo pontos de reciclagem próximos no mapa.");
   }
-  
-  /* ==========================================================================
-     ATUALIZAÇÃO DO GOOGLE MAPS EMBED
-     ========================================================================== */
-  function updateGoogleMapEmbed(lat, lng) {
-    const iframe = document.getElementById('googleMapsIframe');
-    const coordsLabel = document.getElementById('mapCoordsLabel');
-    
-    if (iframe) {
-      iframe.src = `https://maps.google.com/maps?q=${lat},${lng}&z=16&output=embed`;
-    }
-    if (coordsLabel) {
-      coordsLabel.textContent = `Lat: ${lat.toFixed(4)} | Lng: ${lng.toFixed(4)}`;
-    }
+}
+
+function obterMinhaLocalizacao() {
+  if (!window.isSecureContext) {
+    showBanner("O GPS exige conexão segura (HTTPS). Acesse o link do GitHub Pages usando https://");
+    recalcularDistancias();
+    return;
   }
+
+  if (!navigator.geolocation) {
+    showBanner("Geolocalização não é suportada pelo seu navegador.");
+    recalcularDistancias();
+    return;
+  }
+
+  showBanner("Obtendo sua posição via GPS e buscando ecopontos próximos...");
+
+  navigator.geolocation.getCurrentPosition(
+    async (position) => {
+      userPos = {
+        lat: position.coords.latitude,
+        lng: position.coords.longitude
+      };
+
+      await buscarEcopontosProximos(userPos.lat, userPos.lng);
+    },
+    (error) => {
+      switch (error.code) {
+        case error.PERMISSION_DENIED:
+          showBanner("Permissão de GPS bloqueada. Feche balões flutuantes e permita a localização no navegador.");
+          break;
+        case error.POSITION_UNAVAILABLE:
+          showBanner("Sinal de localização indisponível no momento.");
+          break;
+        case error.TIMEOUT:
+          showBanner("Tempo esgotado ao buscar o GPS. Tente novamente.");
+          break;
+        default:
+          showBanner("Não foi possível obter o GPS. Mantendo a referência padrão.");
+      }
+      recalcularDistancias();
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 0
+    }
+  );
+}
+
+/* ==========================================================================
+   ATUALIZAÇÃO DO GOOGLE MAPS EMBED
+   ========================================================================== */
+function updateGoogleMapEmbed(lat, lng) {
+  const iframe = document.getElementById('googleMapsIframe');
+  const coordsLabel = document.getElementById('mapCoordsLabel');
   
-  /* ==========================================================================
+  if (iframe) {
+    iframe.src = `https://maps.google.com/maps?q=${lat},${lng}&z=16&output=embed`;
+  }
+  if (coordsLabel) {
+    coordsLabel.textContent = `Lat: ${lat.toFixed(4)} | Lng: ${lng.toFixed(4)}`;
+  }
+}
+
+function updateGoogleMapSearch(termo, lat, lng) {
+  const iframe = document.getElementById('googleMapsIframe');
+  const coordsLabel = document.getElementById('mapCoordsLabel');
+
+  if (iframe) {
+    iframe.src = `https://maps.google.com/maps?q=${encodeURIComponent(termo)}&ll=${lat},${lng}&z=14&output=embed`;
+  }
+  if (coordsLabel) {
+    coordsLabel.textContent = `Lat: ${lat.toFixed(4)} | Lng: ${lng.toFixed(4)}`;
+  }
+}
+ ==========================================================================
      NAVEGAÇÃO POR ABAS (SPA)
      ========================================================================== */
   function switchTab(tab) {
